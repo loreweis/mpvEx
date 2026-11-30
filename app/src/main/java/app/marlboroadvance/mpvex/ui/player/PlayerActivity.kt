@@ -486,6 +486,18 @@ class PlayerActivity :
 
   @RequiresApi(Build.VERSION_CODES.P)
   private fun setupPlayerControls() {
+    // Wire surface-restore timestamp lock AFTER setupMPV() and setupAudio() have initialized MPV & AudioManager
+    player.onPausedPositionLockChanged = { lockedPos ->
+      if (lockedPos != null) {
+        viewModel.lockPositionForSurfaceRestore(lockedPos)
+      } else {
+        viewModel.unlockPositionForSurfaceRestore()
+      }
+    }
+    viewModel.onCancelSurfaceRestore = {
+      runOnUiThread { player.clearPausedSurfaceRestore() }
+    }
+
     binding.controls.setContent {
       MpvexTheme {
         PlayerControls(
@@ -885,18 +897,6 @@ class PlayerActivity :
       Log.d(TAG, "MPV config and scripts prepared successfully")
     }.onFailure { e ->
       Log.e(TAG, "Error copying MPV config and scripts", e)
-    }
-
-    // Keep UI timestamp pinned during paused surface detach/reattach to prevent blink/skip
-    player.onPausedPositionLockChanged = { lockedPos ->
-      if (lockedPos != null) {
-        viewModel.lockPositionForSurfaceRestore(lockedPos)
-      } else {
-        viewModel.unlockPositionForSurfaceRestore()
-      }
-    }
-    viewModel.onCancelSurfaceRestore = {
-      runOnUiThread { player.clearPausedSurfaceRestore() }
     }
 
     // NOW initialize MPV - it will find and load the scripts we just copied

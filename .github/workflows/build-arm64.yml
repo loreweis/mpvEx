@@ -1,5 +1,8 @@
 name: Build ARM64 (Fast Fail + Sign v3)
 
+permissions:
+  contents: write
+
 on:
   push:
     branches:
@@ -23,8 +26,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Generate short SHA
-        run: echo "SHORT_SHA=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+      - name: Generate build metadata
+        run: |
+          echo "SHORT_SHA=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+          echo "BUILD_TIME=$(date -u '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_ENV"
 
       - name: Setup JDK 17
         uses: actions/setup-java@v5
@@ -68,7 +73,7 @@ jobs:
           set -euo pipefail
 
           UNSIGNED_APK="app/build/outputs/apk/standard/release/app-standard-arm64-v8a-release-unsigned.apk"
-          SIGNED_APK="app/build/outputs/apk/standard/release/mpvEx-arm64-v8a-release-${SHORT_SHA}.apk"
+          SIGNED_APK="app/build/outputs/apk/standard/release/mpvEx-arm64-v8a-release.apk"
 
           if [ ! -f "$UNSIGNED_APK" ]; then
             echo "::error::Unsigned arm64-v8a APK not found at $UNSIGNED_APK"
@@ -136,11 +141,36 @@ jobs:
             exit 1
           fi
 
+          APK_SHA256=$(sha256sum "$SIGNED_APK" | awk '{ print $1 }')
+          APK_SIZE=$(du -h "$SIGNED_APK" | cut -f1)
+          echo "APK_SHA256=$APK_SHA256" >> "$GITHUB_ENV"
+          echo "APK_SIZE=$APK_SIZE" >> "$GITHUB_ENV"
           ls -lh "$SIGNED_APK"
 
-      - name: Upload Signed arm64-v8a APK
-        uses: actions/upload-artifact@v4
+      - name: Update Mutable Rolling Tag (arm64-latest)
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -fa "arm64-latest" -m "Latest ARM64 release (${SHORT_SHA})"
+          git push -f origin "refs/tags/arm64-latest"
+
+      - name: Publish Mutable Release (ARM64)
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
         with:
-          name: mpvEx-arm64-v8a-release-${{ env.SHORT_SHA }}
-          path: app/build/outputs/apk/standard/release/mpvEx-arm64-v8a-release-${{ env.SHORT_SHA }}.apk
-          if-no-files-found: error
+          tag_name: arm64-latest
+          name: "mpvEx ARM64 (Latest)"
+          body: |
+            Mutable rolling build for **arm64-v8a** (signed with APK Signature Scheme v1 + v2 + v3).
+
+            - **Commit**: `${{ env.SHORT_SHA }}`
+            - **Built**: ${{ env.BUILD_TIME }}
+            - **Size**: ${{ env.APK_SIZE }}
+            - **SHA-256**: `${{ env.APK_SHA256 }}`
+          files: app/build/outputs/apk/standard/release/mpvEx-arm64-v8a-release.apk
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

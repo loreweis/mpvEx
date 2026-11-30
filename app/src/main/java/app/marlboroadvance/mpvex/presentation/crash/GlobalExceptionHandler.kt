@@ -2,7 +2,7 @@ package app.marlboroadvance.mpvex.presentation.crash
 
 import android.content.Context
 import android.content.Intent
-import kotlin.system.exitProcess
+import android.os.Process
 
 class GlobalExceptionHandler(
   private val context: Context,
@@ -17,6 +17,6 @@ class GlobalExceptionHandler(
     intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
     intent.putExtra("exception", e.stackTraceToString())
     context.startActivity(intent)
-    exitProcess(0)
+    Process.killProcess(Process.myPid())
   }
 }
