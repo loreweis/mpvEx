@@ -63,12 +63,19 @@ android {
     includeInBundle = false
   }
 
+  val arm64Only = (findProperty("arm64Only") as String?)?.toBoolean() == true
+
   splits {
     abi {
       isEnable = true
       reset()
-      include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-      isUniversalApk = true
+      if (arm64Only) {
+        include("arm64-v8a")
+        isUniversalApk = false
+      } else {
+        include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+        isUniversalApk = true
+      }
     }
   }
 

@@ -2,10 +2,12 @@ package app.marlboroadvance.mpvex.ui.player
 
 import android.content.Context
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.util.AttributeSet
-
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.SurfaceHolder
 import app.marlboroadvance.mpvex.preferences.AdvancedPreferences
 import app.marlboroadvance.mpvex.preferences.AudioPreferences
 import app.marlboroadvance.mpvex.preferences.DecoderPreferences
@@ -19,6 +21,8 @@ import `is`.xyz.mpv.keyMapping
 import `is`.xyz.mpv.MPVLib
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.reflect.KProperty
 
 class MPVView(
@@ -34,6 +38,146 @@ class MPVView(
   private val anime4kManager: Anime4KManager by inject()
 
   var isExiting = false
+
+  @Volatile
+  var lockedPausedPosition: Double? = null
+    private set
+
+  var onPausedPositionLockChanged: ((Double?) -> Unit)? = null
+
+  private var hasAttachedSurfaceOnce = false
+  private var wasSurfaceDetached = false
+  private var awaitingSurfaceRestoreRestart = false
+  private var hasCorrectedAfterRestart = false
+  private var savedHrSeek: String? = null
+  private var savedHrSeekFramedrop: String? = null
+  private val restoreHandler = Handler(Looper.getMainLooper())
+  private val restoreTimeoutRunnable = Runnable {
+    finishPausedSurfaceRestore()
+  }
+
+  override fun surfaceDestroyed(holder: SurfaceHolder) {
+    if (hasAttachedSurfaceOnce && !isExiting) {
+      wasSurfaceDetached = true
+      val isPaused = runCatching { MPVLib.getPropertyBoolean("pause") == true }.getOrDefault(false)
+      if (isPaused) {
+        if (lockedPausedPosition == null) {
+          val exactPos = runCatching { MPVLib.getPropertyDouble("time-pos") }.getOrNull()
+          if (exactPos != null && exactPos >= 0.0) {
+            lockedPausedPosition = exactPos
+            savedHrSeek = runCatching { MPVLib.getPropertyString("hr-seek") }.getOrNull()
+            savedHrSeekFramedrop = runCatching { MPVLib.getPropertyString("hr-seek-framedrop") }.getOrNull()
+            onPausedPositionLockChanged?.invoke(exactPos)
+          }
+        }
+        awaitingSurfaceRestoreRestart = false
+        hasCorrectedAfterRestart = false
+        restoreHandler.removeCallbacks(restoreTimeoutRunnable)
+      } else {
+        clearPausedSurfaceRestore()
+      }
+    }
+    super.surfaceDestroyed(holder)
+  }
+
+  override fun surfaceCreated(holder: SurfaceHolder) {
+    if (hasAttachedSurfaceOnce && wasSurfaceDetached && !isExiting) {
+      wasSurfaceDetached = false
+      val targetPos = lockedPausedPosition
+      val isStillPaused = runCatching { MPVLib.getPropertyBoolean("pause") == true }.getOrDefault(false)
+
+      if (targetPos != null && isStillPaused) {
+        // Force exact refresh seek before VO reinit so libmpv does not jump to a keyframe
+        runCatching {
+          MPVLib.setPropertyString("hr-seek", "yes")
+          MPVLib.setPropertyString("hr-seek-framedrop", "no")
+        }
+        awaitingSurfaceRestoreRestart = true
+        hasCorrectedAfterRestart = false
+
+        super.surfaceCreated(holder)
+
+        // Immediately snap back to the exact paused timestamp if VO reinit shifted time-pos
+        val currentPos = runCatching { MPVLib.getPropertyDouble("time-pos") }.getOrNull()
+        if (currentPos != null && abs(currentPos - targetPos) > PAUSED_RESTORE_EPSILON_SEC) {
+          runCatching {
+            MPVLib.command("seek", String.format(Locale.US, "%.6f", targetPos), "absolute+exact")
+          }
+        }
+
+        restoreHandler.removeCallbacks(restoreTimeoutRunnable)
+        restoreHandler.postDelayed(restoreTimeoutRunnable, SURFACE_RESTORE_TIMEOUT_MS)
+        return
+      } else {
+        clearPausedSurfaceRestore()
+      }
+    }
+
+    super.surfaceCreated(holder)
+    hasAttachedSurfaceOnce = true
+    wasSurfaceDetached = false
+  }
+
+  fun onPlaybackRestart() {
+    if (!awaitingSurfaceRestoreRestart || isExiting) return
+    val targetPos = lockedPausedPosition ?: run {
+      finishPausedSurfaceRestore()
+      return
+    }
+    val isStillPaused = runCatching { MPVLib.getPropertyBoolean("pause") == true }.getOrDefault(false)
+    if (!isStillPaused) {
+      finishPausedSurfaceRestore()
+      return
+    }
+
+    val currentPos = runCatching { MPVLib.getPropertyDouble("time-pos") }.getOrNull()
+    if (!hasCorrectedAfterRestart && currentPos != null && abs(currentPos - targetPos) > PAUSED_RESTORE_EPSILON_SEC) {
+      hasCorrectedAfterRestart = true
+      runCatching {
+        MPVLib.command("seek", String.format(Locale.US, "%.6f", targetPos), "absolute+exact")
+      }
+      restoreHandler.removeCallbacks(restoreTimeoutRunnable)
+      restoreHandler.postDelayed(restoreTimeoutRunnable, SURFACE_RESTORE_TIMEOUT_MS)
+    } else {
+      finishPausedSurfaceRestore()
+    }
+  }
+
+  fun clearPausedSurfaceRestore() {
+    finishPausedSurfaceRestore()
+  }
+
+  private fun finishPausedSurfaceRestore() {
+    restoreHandler.removeCallbacks(restoreTimeoutRunnable)
+    val hrSeekToRestore = savedHrSeek
+    val hrSeekFramedropToRestore = savedHrSeekFramedrop
+    savedHrSeek = null
+    savedHrSeekFramedrop = null
+    awaitingSurfaceRestoreRestart = false
+    hasCorrectedAfterRestart = false
+    val hadLock = lockedPausedPosition != null
+    lockedPausedPosition = null
+
+    if (!isExiting) {
+      runCatching {
+        if (hrSeekToRestore != null) {
+          MPVLib.setPropertyString("hr-seek", hrSeekToRestore)
+        }
+        if (hrSeekFramedropToRestore != null) {
+          MPVLib.setPropertyString("hr-seek-framedrop", hrSeekFramedropToRestore)
+        }
+      }
+    }
+
+    if (hadLock) {
+      onPausedPositionLockChanged?.invoke(null)
+    }
+  }
+
+  companion object {
+    private const val PAUSED_RESTORE_EPSILON_SEC = 0.02
+    private const val SURFACE_RESTORE_TIMEOUT_MS = 600L
+  }
 
   fun getVideoOutAspect(): Double? {
     // Try to get aspect from video-params/aspect first

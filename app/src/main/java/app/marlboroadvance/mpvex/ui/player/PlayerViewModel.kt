@@ -112,17 +112,40 @@ class PlayerViewModel(
   private val _preciseDuration = MutableStateFlow(0f)
   val preciseDuration = _preciseDuration.asStateFlow()
 
+  @Volatile
+  private var surfaceRestoreLockedPosition: Double? = null
+
+  fun lockPositionForSurfaceRestore(position: Double) {
+    surfaceRestoreLockedPosition = position
+    _precisePosition.value = position.toFloat()
+  }
+
+  var onCancelSurfaceRestore: (() -> Unit)? = null
+
+  fun unlockPositionForSurfaceRestore(notifyPlayer: Boolean = false) {
+    val hadLock = surfaceRestoreLockedPosition != null
+    surfaceRestoreLockedPosition = null
+    if (notifyPlayer && hadLock) {
+      onCancelSurfaceRestore?.invoke()
+    }
+  }
+
   // Audio state
   val currentVolume = MutableStateFlow(host.audioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
   private val volumeBoostCap by MPVLib.propInt["volume-max"].collectAsState(viewModelScope)
 
   init {
-    // Poll precise position only when playing
+    // Poll precise position, keeping it pinned during paused surface recreation to prevent timestamp blink/skip
     viewModelScope.launch {
       while (isActive) {
-        val time = MPVLib.getPropertyDouble("time-pos")
-        if (time != null) {
-          _precisePosition.value = time.toFloat()
+        val lockedPos = surfaceRestoreLockedPosition
+        if (lockedPos != null) {
+          _precisePosition.value = lockedPos.toFloat()
+        } else {
+          val time = MPVLib.getPropertyDouble("time-pos")
+          if (time != null) {
+            _precisePosition.value = time.toFloat()
+          }
         }
         delay(42) // ~24fps updates
       }
@@ -301,8 +324,8 @@ class PlayerViewModel(
       }.collect { (duration, loopA, loopB) ->
         val videoDuration = duration ?: 0
         
-        // Only override hr-seek when duration is actually known and stable
-        if (videoDuration > 0) {
+        // Only override hr-seek when duration is actually known and stable (and not restoring paused surface)
+        if (videoDuration > 0 && surfaceRestoreLockedPosition == null) {
           // Use precise seeking for videos shorter than 2 minutes, or if AB loop is active, or if preference is enabled
           val isLoopActive = loopA != null || loopB != null
           val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || videoDuration < 120 || isLoopActive
@@ -707,6 +730,7 @@ class PlayerViewModel(
   }
 
   fun unpause() {
+    unlockPositionForSurfaceRestore(notifyPlayer = true)
     viewModelScope.launch(Dispatchers.IO) {
       withContext(Dispatchers.Main) { host.requestAudioFocus() }
       MPVLib.setPropertyBoolean("pause", false)
@@ -784,10 +808,12 @@ class PlayerViewModel(
   // ==================== Seeking ====================
 
   fun seekBy(offset: Int) {
+    unlockPositionForSurfaceRestore(notifyPlayer = true)
     coalesceSeek(offset)
   }
 
   fun seekTo(position: Int) {
+    unlockPositionForSurfaceRestore(notifyPlayer = true)
     viewModelScope.launch(Dispatchers.IO) {
       val maxDuration = MPVLib.getPropertyInt("duration") ?: 0
       var clampedPosition = position.coerceIn(0, maxDuration)

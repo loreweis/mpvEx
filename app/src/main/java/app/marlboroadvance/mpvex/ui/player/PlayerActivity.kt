@@ -614,6 +614,7 @@ class PlayerActivity :
     if (!mpvInitialized) return
 
     player.isExiting = true
+    player.clearPausedSurfaceRestore()
 
     // Stop media notification service when activity is destroyed
     endBackgroundPlayback()
@@ -687,6 +688,10 @@ class PlayerActivity :
         MPVLib.command("stop")
       } else if (!isInPip && shouldPause) {
         wasPlayingBeforePause = !(viewModel.paused ?: true)
+        // Pause synchronously before surfaceDestroyed so exact paused timestamp is preserved
+        if (mpvInitialized && !player.isExiting) {
+          runCatching { MPVLib.setPropertyBoolean("pause", true) }
+        }
         viewModel.pause()
       }
 
@@ -804,7 +809,11 @@ class PlayerActivity :
       WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
       WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
     )
-    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    if (viewModel.paused != true || playerPreferences.keepScreenOnWhenPaused.get()) {
+      window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+      window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
     window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
   }
 
@@ -876,6 +885,18 @@ class PlayerActivity :
       Log.d(TAG, "MPV config and scripts prepared successfully")
     }.onFailure { e ->
       Log.e(TAG, "Error copying MPV config and scripts", e)
+    }
+
+    // Keep UI timestamp pinned during paused surface detach/reattach to prevent blink/skip
+    player.onPausedPositionLockChanged = { lockedPos ->
+      if (lockedPos != null) {
+        viewModel.lockPositionForSurfaceRestore(lockedPos)
+      } else {
+        viewModel.unlockPositionForSurfaceRestore()
+      }
+    }
+    viewModel.onCancelSurfaceRestore = {
+      runOnUiThread { player.clearPausedSurfaceRestore() }
     }
 
     // NOW initialize MPV - it will find and load the scripts we just copied
@@ -1473,6 +1494,9 @@ class PlayerActivity :
   ) {
     when (property) {
       "pause" -> {
+        if (!value) {
+          player.clearPausedSurfaceRestore()
+        }
         handlePauseStateChange(value)
         // Ensure isReady is set when playback starts
         if (!value && !isReady) {
@@ -1647,12 +1671,14 @@ class PlayerActivity :
   internal fun event(eventId: Int) {
     when (eventId) {
       MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
+        player.clearPausedSurfaceRestore()
         handleFileLoaded()
         isReady = true
       }
 
       MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
         player.isExiting = false
+        player.onPlaybackRestart()
         if (!isReady) {
           isReady = true
         }
@@ -1995,7 +2021,7 @@ class PlayerActivity :
     savePlaybackStateJob?.cancel()
 
     // Read values from MPV immediately while it is still loaded (before stop/destroy or coroutine delay)
-    val currentPos = (MPVLib.getPropertyInt("time-pos") ?: viewModel.pos ?: 0).coerceAtLeast(0)
+    val currentPos = (player.lockedPausedPosition?.toInt() ?: MPVLib.getPropertyInt("time-pos") ?: viewModel.pos ?: 0).coerceAtLeast(0)
     val currentDuration = (MPVLib.getPropertyInt("duration")?.takeIf { it > 0 } ?: (viewModel.duration ?: 0)).coerceAtLeast(0)
     val speed = MPVLib.getPropertyDouble("speed") ?: DEFAULT_PLAYBACK_SPEED
     val videoZoom = MPVLib.getPropertyDouble("video-zoom")?.toFloat() ?: 0f

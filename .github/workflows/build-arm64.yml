@@ -1,0 +1,146 @@
+name: Build ARM64 (Fast Fail + Sign v3)
+
+on:
+  push:
+    branches:
+      - master
+      - main
+      - dev
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-arm64:
+    name: Build arm64-v8a Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate short SHA
+        run: echo "SHORT_SHA=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle (Build & Dependency Cache)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Fast-Fail Compile Check (KSP, Resources, Kotlin, Java)
+        run: |
+          ./gradlew compileStandardReleaseKotlin compileStandardReleaseJavaWithJavac \
+            --stacktrace \
+            --build-cache \
+            --parallel \
+            --max-workers=4 \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:+UseParallelGC" \
+            -Parm64Only=true
+
+      - name: Assemble arm64-v8a Release APK
+        run: |
+          ./gradlew assembleStandardRelease \
+            --stacktrace \
+            --build-cache \
+            --parallel \
+            --max-workers=4 \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:+UseParallelGC" \
+            -Parm64Only=true
+
+      - name: Sign arm64-v8a APK (v1 + v2 + v3) & Verify
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          UNSIGNED_APK="app/build/outputs/apk/standard/release/app-standard-arm64-v8a-release-unsigned.apk"
+          SIGNED_APK="app/build/outputs/apk/standard/release/mpvEx-arm64-v8a-release-${SHORT_SHA}.apk"
+
+          if [ ! -f "$UNSIGNED_APK" ]; then
+            echo "::error::Unsigned arm64-v8a APK not found at $UNSIGNED_APK"
+            find app/build/outputs -name "*.apk" -type f || true
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
+          APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
+          ZIPALIGN="$BUILD_TOOLS_DIR/zipalign"
+          echo "Using Android build-tools: $BUILD_TOOLS_DIR"
+
+          ALIGNED_APK="app/build/outputs/apk/standard/release/app-standard-arm64-v8a-release-aligned.apk"
+          if "$ZIPALIGN" -c -v 4 "$UNSIGNED_APK" >/dev/null 2>&1; then
+            cp "$UNSIGNED_APK" "$ALIGNED_APK"
+          else
+            "$ZIPALIGN" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          fi
+
+          KEYSTORE_FILE="release.keystore"
+          cleanup() {
+            rm -f "$KEYSTORE_FILE" "$ALIGNED_APK"
+          }
+          trap cleanup EXIT
+
+          if [ -n "${SIGNING_KEYSTORE:-}" ] && [ -n "${SIGNING_KEY_ALIAS:-}" ] && [ -n "${SIGNING_STORE_PASSWORD:-}" ] && [ -n "${KEY_PASSWORD:-}" ]; then
+            echo "$SIGNING_KEYSTORE" | base64 -d > "$KEYSTORE_FILE"
+            KS_ALIAS="$SIGNING_KEY_ALIAS"
+            KS_PASS="$SIGNING_STORE_PASSWORD"
+            K_PASS="$KEY_PASSWORD"
+          else
+            echo "::notice::Signing secrets not configured; generating temporary keystore for v3 signing."
+            KS_ALIAS="mpvex-ci"
+            KS_PASS="mpvex-ci-pass"
+            K_PASS="mpvex-ci-pass"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -alias "$KS_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 3650 \
+              -storepass "$KS_PASS" \
+              -keypass "$K_PASS" \
+              -dname "CN=mpvEx CI, O=mpvEx, C=ID"
+          fi
+
+          "$APKSIGNER" sign \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --ks "$KEYSTORE_FILE" \
+            --ks-key-alias "$KS_ALIAS" \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$K_PASS" \
+            --out "$SIGNED_APK" \
+            "$ALIGNED_APK"
+
+          VERIFY_OUT=$("$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK")
+          echo "$VERIFY_OUT"
+
+          if ! echo "$VERIFY_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"; then
+            echo "::error::APK Signature Scheme v3 verification failed!"
+            exit 1
+          fi
+
+          ls -lh "$SIGNED_APK"
+
+      - name: Upload Signed arm64-v8a APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mpvEx-arm64-v8a-release-${{ env.SHORT_SHA }}
+          path: app/build/outputs/apk/standard/release/mpvEx-arm64-v8a-release-${{ env.SHORT_SHA }}.apk
+          if-no-files-found: error
