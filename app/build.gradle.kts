@@ -29,6 +29,8 @@ android {
     buildConfigField("int", "GIT_COUNT", getCommitCount())
   }
 
+  val arm64Only = (findProperty("arm64Only") as String?)?.toBoolean() == true
+
   flavorDimensions += "distribution"
 
   productFlavors {
@@ -52,8 +54,10 @@ android {
       buildConfigField("boolean", "ENABLE_UPDATE_FEATURE", "false")
       buildConfigField("boolean", "SCOPED_STORAGE_ONLY", "false")
 
-      ndk {
-        abiFilters += "arm64-v8a"
+      if (!arm64Only) {
+        ndk {
+          abiFilters += "arm64-v8a"
+        }
       }
     }
   }
@@ -62,8 +66,6 @@ android {
     includeInApk = false
     includeInBundle = false
   }
-
-  val arm64Only = (findProperty("arm64Only") as String?)?.toBoolean() == true
 
   splits {
     abi {
