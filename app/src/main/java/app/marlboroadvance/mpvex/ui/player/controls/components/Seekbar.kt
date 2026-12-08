@@ -28,6 +28,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.Slider as Material2Slider
+import androidx.compose.material.SliderDefaults as Material2SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -782,6 +783,12 @@ private fun DefaultSeekbar(
 ) {
   val safeDuration = duration.coerceAtLeast(1f)
   val safePosition = position.coerceIn(0f, safeDuration)
+  val sliderColors =
+    Material2SliderDefaults.colors(
+      thumbColor = MaterialTheme.colorScheme.primary,
+      activeTrackColor = MaterialTheme.colorScheme.primary,
+      inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f),
+    )
 
   Material2Slider(
     value = safePosition,
@@ -789,6 +796,7 @@ private fun DefaultSeekbar(
     onValueChangeFinished = onSeekFinished,
     valueRange = 0f..safeDuration,
     modifier = modifier.fillMaxWidth(),
+    colors = sliderColors,
   )
 }
 
