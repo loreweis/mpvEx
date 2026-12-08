@@ -1,6 +1,7 @@
 package app.marlboroadvance.mpvex.ui.player
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -8,6 +9,7 @@ import android.util.AttributeSet
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.SurfaceHolder
+import android.view.PixelCopy
 import app.marlboroadvance.mpvex.preferences.AdvancedPreferences
 import app.marlboroadvance.mpvex.preferences.AudioPreferences
 import app.marlboroadvance.mpvex.preferences.DecoderPreferences
@@ -54,6 +56,29 @@ class MPVView(
   private val restoreHandler = Handler(Looper.getMainLooper())
   private val restoreTimeoutRunnable = Runnable {
     finishPausedSurfaceRestore()
+  }
+
+  fun captureSurfaceSnapshot(onCaptured: (Bitmap) -> Unit) {
+    val surface = holder.surface
+    if (!surface.isValid) return
+
+    val width = holder.surfaceFrame.width()
+    val height = holder.surfaceFrame.height()
+    if (width <= 0 || height <= 0) return
+
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    PixelCopy.request(
+      surface,
+      bitmap,
+      { result ->
+        if (result == PixelCopy.SUCCESS) {
+          onCaptured(bitmap)
+        } else {
+          bitmap.recycle()
+        }
+      },
+      restoreHandler,
+    )
   }
 
   override fun surfaceDestroyed(holder: SurfaceHolder) {

@@ -16,16 +16,16 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import app.marlboroadvance.mpvex.R
+import app.marlboroadvance.mpvex.ui.player.PlayerChapter
 import app.marlboroadvance.mpvex.ui.theme.spacing
-import dev.vivvvek.seeker.Segment
 import `is`.xyz.mpv.Utils
 import kotlinx.collections.immutable.ImmutableList
 
 @Composable
 fun ChaptersSheet(
-  chapters: ImmutableList<Segment>,
-  currentChapter: Segment,
-  onClick: (Segment) -> Unit,
+  chapters: ImmutableList<PlayerChapter>,
+  currentChapter: PlayerChapter,
+  onClick: (PlayerChapter) -> Unit,
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -61,7 +61,7 @@ fun ChaptersSheet(
 
 @Composable
 fun ChapterTrack(
-  chapter: Segment,
+  chapter: PlayerChapter,
   index: Int,
   selected: Boolean,
   onClick: () -> Unit,

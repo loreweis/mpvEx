@@ -153,6 +153,12 @@ object SearchablePreferences {
                 screen = PlayerPreferencesScreen,
             ))
             add(SearchablePreference(
+                titleRes = R.string.pref_next_previous_button_spacing_title,
+                keywords = listOf("next", "previous", "play", "button", "spacing", "margin"),
+                category = "Player",
+                screen = PlayerPreferencesScreen,
+            ))
+            add(SearchablePreference(
                 titleRes = R.string.pref_autoplay_next_video_title,
                 summaryRes = R.string.pref_autoplay_next_video_summary,
                 keywords = listOf("autoplay", "next", "video", "auto", "advance", "continuous"),

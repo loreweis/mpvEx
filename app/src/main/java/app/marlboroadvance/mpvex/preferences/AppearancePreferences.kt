@@ -27,7 +27,14 @@ class AppearancePreferences(
   val hidePlayerButtonsBackground = preferenceStore.getBoolean("hide_player_buttons_background", false)
   val showUnplayedOldVideoLabel = preferenceStore.getBoolean("show_unplayed_old_video_label", true)
   val unplayedOldVideoDays = preferenceStore.getInt("unplayed_old_video_days", 7)
-  val seekbarStyle = preferenceStore.getEnum("seekbar_style", SeekbarStyle.Thick)
+  val seekbarStyle = preferenceStore.getEnum("seekbar_style", SeekbarStyle.Default)
+
+  init {
+    val storedSeekbarStyle = preferenceStore.getString("seekbar_style", "")
+    if (storedSeekbarStyle.get() == "Seeker") {
+      storedSeekbarStyle.delete()
+    }
+  }
 
   val topLeftControls =
     preferenceStore.getString(

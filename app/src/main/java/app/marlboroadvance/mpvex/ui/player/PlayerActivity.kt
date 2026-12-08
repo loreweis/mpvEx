@@ -8,16 +8,19 @@ import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
+import android.media.MediaMetadataRetriever
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.util.Log
 import android.view.KeyEvent
@@ -226,6 +229,10 @@ class PlayerActivity :
   private var mpvInitialized = false // Track MPV initialization state
   private var savePlaybackStateJob: kotlinx.coroutines.Job? = null // Track ongoing save job
   private var wasPlayingBeforePause = false // Track if video was playing before pause
+  private var initialVideoAspect: Double? = null
+  private var screenOffFrameSnapshot: Bitmap? = null
+  private var wasScreenOff = false
+  private val hidePlayerFrameOverlayRunnable = Runnable { hidePlayerFrameOverlay() }
 
   // ==================== Background Playback ====================
 
@@ -329,6 +336,7 @@ class PlayerActivity :
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    applyInitialPlayerOrientation()
     setContentView(binding.root)
 
     // OPTIMIZATION: Set volume control stream so hardware buttons control media volume
@@ -412,11 +420,7 @@ class PlayerActivity :
 
     getPlayableUri(intent)?.let(player::playFile)
 
-    // Only set orientation immediately if NOT in Video mode
-    // For Video mode, wait for video-params/aspect to become available
-    if (playerPreferences.orientation.get() != PlayerOrientation.Video) {
-      setOrientation()
-    }
+    setOrientation()
 
     // Apply persisted shuffle state after playlist is loaded
     viewModel.applyPersistedShuffleState()
@@ -611,6 +615,7 @@ class PlayerActivity :
         Log.d(TAG, "Save playback state job completed")
       }
 
+      hidePlayerFrameOverlay()
       cleanupMPV()
       cleanupAudio()
       cleanupReceivers()
@@ -660,6 +665,37 @@ class PlayerActivity :
     }
   }
 
+  private fun captureFrameBeforeScreenOff() {
+    val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+    if (powerManager.isInteractive) return
+
+    wasScreenOff = true
+    player.captureSurfaceSnapshot { bitmap ->
+      if (isFinishing || isUserFinishing || !wasScreenOff) {
+        bitmap.recycle()
+        return@captureSurfaceSnapshot
+      }
+
+      screenOffFrameSnapshot?.recycle()
+      screenOffFrameSnapshot = bitmap
+      binding.playerFrameOverlay.setImageBitmap(bitmap)
+      binding.playerFrameOverlay.visibility = View.VISIBLE
+
+      if (powerManager.isInteractive) {
+        binding.playerFrameOverlay.postDelayed(hidePlayerFrameOverlayRunnable, 700L)
+      }
+    }
+  }
+
+  private fun hidePlayerFrameOverlay() {
+    binding.playerFrameOverlay.removeCallbacks(hidePlayerFrameOverlayRunnable)
+    binding.playerFrameOverlay.visibility = View.GONE
+    binding.playerFrameOverlay.setImageDrawable(null)
+    screenOffFrameSnapshot?.recycle()
+    screenOffFrameSnapshot = null
+    wasScreenOff = false
+  }
+
   override fun abandonAudioFocus() {
     if (restoreAudioFocus != {}) {
       audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
@@ -684,6 +720,9 @@ class PlayerActivity :
   override fun onPause() {
     runCatching {
       val isInPip = isInPictureInPictureMode
+      if (!isInPip) {
+        captureFrameBeforeScreenOff()
+      }
       val shouldPause = (!audioPreferences.automaticBackgroundPlayback.get() && !isManualBackgroundPlayback) || 
                         (isUserFinishing && !isManualBackgroundPlayback)
 
@@ -826,7 +865,26 @@ class PlayerActivity :
     } else {
       window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
+    if (playerPreferences.showSystemStatusBar.get()) {
+      window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+    } else {
+      window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+    }
     window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+  }
+
+  @RequiresApi(Build.VERSION_CODES.P)
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus && !isInPictureInPictureMode && !isFinishing && !isUserFinishing) {
+      setupWindowFlags()
+      setupSystemUI()
+      window.decorView.post {
+        if (hasWindowFocus() && !isFinishing && !isUserFinishing) {
+          setupSystemUI()
+        }
+      }
+    }
   }
 
   @RequiresApi(Build.VERSION_CODES.P)
@@ -843,9 +901,8 @@ class PlayerActivity :
     // Always start with status bar hidden - it will show when controls are shown
     try {
       windowInsetsController.apply {
-        hide(WindowInsetsCompat.Type.statusBars())
-        hide(WindowInsetsCompat.Type.navigationBars())
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        hide(WindowInsetsCompat.Type.systemBars())
       }
     } catch (e: Exception) {
       Log.e(TAG, "Failed to setup system UI insets", e)
@@ -866,6 +923,7 @@ class PlayerActivity :
     // Clear flags first for immediate effect
     window.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
 
     // Set cutout mode before showing bars for smoother transition
     window.attributes.layoutInDisplayCutoutMode =
@@ -1079,6 +1137,21 @@ class PlayerActivity :
 
   override fun onResume() {
     super.onResume()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+        !isInPictureInPictureMode &&
+        !isFinishing &&
+        !isUserFinishing
+    ) {
+      setupWindowFlags()
+      setupSystemUI()
+    }
+    if (wasScreenOff) {
+      if (binding.playerFrameOverlay.visibility == View.VISIBLE) {
+        binding.playerFrameOverlay.postDelayed(hidePlayerFrameOverlayRunnable, 700L)
+      } else {
+        wasScreenOff = false
+      }
+    }
     updateVolume()
   }
 
@@ -1468,6 +1541,9 @@ class PlayerActivity :
         if (!mpvInitialized || player.isExiting || isFinishing) return
 
         val aspect = player.getVideoOutAspect()
+        if (aspect != null && aspect > 0.0) {
+          initialVideoAspect = aspect
+        }
         Log.d(TAG, "Video dimension changed: $property, aspect: $aspect")
         pipHelper.updatePictureInPictureParams()
         // Update orientation when video dimensions change (fixes Video orientation mode)
@@ -1620,6 +1696,9 @@ class PlayerActivity :
         if (!mpvInitialized || player.isExiting || isFinishing) return
 
         val aspect = player.getVideoOutAspect()
+        if (aspect != null && aspect > 0.0) {
+          initialVideoAspect = aspect
+        }
         Log.d(TAG, "video-params/aspect changed: $aspect")
         pipHelper.updatePictureInPictureParams()
         // Update orientation when video aspect ratio changes (fixes Video orientation mode)
@@ -1679,6 +1758,11 @@ class PlayerActivity :
       MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
         player.isExiting = false
         player.onPlaybackRestart()
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        if (wasScreenOff && powerManager.isInteractive) {
+          binding.playerFrameOverlay.removeCallbacks(hidePlayerFrameOverlayRunnable)
+          binding.playerFrameOverlay.postDelayed(hidePlayerFrameOverlayRunnable, 80L)
+        }
         if (!isReady) {
           isReady = true
         }
@@ -1775,6 +1859,7 @@ class PlayerActivity :
           val aspect = player.getVideoOutAspect()
           Log.d(TAG, "handleFileLoaded - Video mode, aspect after delay: $aspect")
           if (aspect != null && aspect > 0) {
+            initialVideoAspect = aspect
             setOrientation()
           }
         }
@@ -2397,6 +2482,10 @@ class PlayerActivity :
     // Set HTTP headers (including referer) BEFORE loading the new file
     setHttpHeadersFromExtras(intent.extras)
 
+    if (extractUriFromIntent(intent) != null) {
+      applyInitialPlayerOrientation(intent)
+    }
+
     // Load the new file
     getPlayableUri(intent)?.let { uri ->
       // Avoid blocking UI thread while mpv opens network streams (e.g., HLS).
@@ -2482,6 +2571,81 @@ class PlayerActivity :
   // ==================== Orientation Management ====================
 
   /**
+   * Resolves orientation before the player surface is attached so Video mode does not
+   * briefly open in the device's previous orientation.
+   */
+  private fun applyInitialPlayerOrientation(sourceIntent: Intent = intent) {
+    initialVideoAspect =
+      if (playerPreferences.orientation.get() == PlayerOrientation.Video) {
+        detectInitialVideoAspect(
+          uri = extractUriFromIntent(sourceIntent),
+          sourceIntent = sourceIntent,
+        )
+      } else {
+        null
+      }
+    setOrientation(useInitialAspectOnly = true)
+  }
+
+  /**
+   * Best-effort metadata lookup for local videos. Network streams fall back to landscape
+   * and are corrected by MPV once video dimensions become available.
+   */
+  private fun detectInitialVideoAspect(
+    uri: Uri?,
+    sourceIntent: Intent,
+  ): Double? {
+    if (uri == null) return null
+
+    return runCatching {
+      val retriever = MediaMetadataRetriever()
+      try {
+        when (uri.scheme) {
+          "content" -> retriever.setDataSource(this, uri)
+          "file" -> {
+            val path = uri.path ?: return@runCatching null
+            retriever.setDataSource(path)
+          }
+          "http", "https", "rtsp", "rtmp", "rtmps", "udp", "mms" -> return@runCatching null
+          else -> {
+            val path = uri.path ?: parsePathFromIntent(sourceIntent) ?: return@runCatching null
+            if (!File(path).exists()) return@runCatching null
+            retriever.setDataSource(path)
+          }
+        }
+
+        val width =
+          retriever
+            .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+            ?.toIntOrNull()
+            ?: return@runCatching null
+        val height =
+          retriever
+            .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            ?.toIntOrNull()
+            ?: return@runCatching null
+        if (width <= 0 || height <= 0) return@runCatching null
+
+        val rotation =
+          retriever
+            .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+            ?.toIntOrNull()
+            ?: 0
+        val isQuarterTurned = rotation % 180 == 90
+        val displayWidth = if (isQuarterTurned) height else width
+        val displayHeight = if (isQuarterTurned) width else height
+        val aspect = displayWidth.toDouble() / displayHeight
+        Log.d(TAG, "Initial video metadata: ${width}x${height}, rotation=$rotation, aspect=$aspect")
+        aspect
+      } finally {
+        retriever.release()
+      }
+    }.onFailure { error ->
+      Log.w(TAG, "Unable to resolve initial video orientation", error)
+    }.getOrNull()
+  }
+
+  /**
    * Sets the screen orientation based on user preferences.
    *
    * IMPORTANT: Preferences are the single source of truth for orientation.
@@ -2491,18 +2655,22 @@ class PlayerActivity :
    * For "Video" orientation mode, this will wait for video-params/aspect to update
    * to the correct orientation, starting with landscape as fallback.
    */
-  private fun setOrientation() {
+  private fun setOrientation(useInitialAspectOnly: Boolean = false) {
     val orientationPref = playerPreferences.orientation.get()
 
     requestedOrientation =
       when (orientationPref) {
         PlayerOrientation.Free -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
         PlayerOrientation.Video -> {
-          // For video orientation, check if aspect is available
-          val aspect = runCatching { player.getVideoOutAspect() }.getOrNull()
-          Log.d(TAG, "setOrientation - Video mode: aspect=$aspect")
+          val mpvAspect =
+            if (mpvInitialized && !useInitialAspectOnly) {
+              runCatching { player.getVideoOutAspect() }.getOrNull()?.takeIf { it > 0.0 }
+            } else {
+              null
+            }
+          val aspect = initialVideoAspect ?: mpvAspect
+          Log.d(TAG, "setOrientation - Video mode: mpvAspect=$mpvAspect, initialAspect=$initialVideoAspect")
           if (aspect == null || aspect <= 0.0) {
-            // Aspect not available yet - wait for video-params/aspect update
             Log.d(TAG, "setOrientation - Aspect not available, defaulting to landscape")
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
           } else {

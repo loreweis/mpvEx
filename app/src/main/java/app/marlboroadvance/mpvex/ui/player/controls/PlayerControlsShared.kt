@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -79,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import app.marlboroadvance.mpvex.preferences.PlayerButton
 import app.marlboroadvance.mpvex.ui.player.Panels
 import app.marlboroadvance.mpvex.ui.player.PlayerActivity
+import app.marlboroadvance.mpvex.ui.player.PlayerChapter
 import app.marlboroadvance.mpvex.ui.player.PlayerViewModel
 import app.marlboroadvance.mpvex.ui.player.Sheets
 import app.marlboroadvance.mpvex.ui.player.VideoAspect
@@ -86,12 +88,11 @@ import app.marlboroadvance.mpvex.ui.player.controls.components.ControlsButton
 import app.marlboroadvance.mpvex.ui.player.controls.components.CurrentChapter
 import app.marlboroadvance.mpvex.ui.theme.controlColor
 import app.marlboroadvance.mpvex.ui.theme.spacing
-import dev.vivvvek.seeker.Segment
 
 @Composable
 fun RenderPlayerButton(
   button: PlayerButton,
-  chapters: List<Segment>,
+  chapters: List<PlayerChapter>,
   currentChapter: Int?,
   isPortrait: Boolean,
   isSpeedNonOne: Boolean,
@@ -107,6 +108,7 @@ fun RenderPlayerButton(
   viewModel: PlayerViewModel,
   activity: PlayerActivity,
   buttonSize: Dp = 40.dp,
+  controlsLocked: Boolean = false,
 ) {
   val clickEvent = LocalPlayerButtonsClickEvent.current
   when (button) {
@@ -554,8 +556,14 @@ fun RenderPlayerButton(
 
     PlayerButton.LOCK_CONTROLS -> {
       ControlsButton(
-        Icons.Default.LockOpen,
-        onClick = viewModel::lockControls,
+        icon = if (controlsLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+        onClick = {
+          if (controlsLocked) {
+            viewModel.unlockControls()
+          } else {
+            viewModel.lockControls()
+          }
+        },
         color = if (hideBackground) controlColor else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.size(buttonSize),
       )

@@ -56,12 +56,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import app.marlboroadvance.mpvex.ui.player.controls.LocalPlayerButtonsClickEvent
+import app.marlboroadvance.mpvex.ui.player.PlayerChapter
 import app.marlboroadvance.mpvex.ui.theme.spacing
 import app.marlboroadvance.mpvex.preferences.SeekbarStyle
-import dev.vivvvek.seeker.Seeker
-import dev.vivvvek.seeker.SeekerDefaults
-import dev.vivvvek.seeker.Segment
-import dev.vivvvek.seeker.rememberSeekerState
 import `is`.xyz.mpv.Utils
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -78,10 +75,9 @@ fun SeekbarWithTimers(
   timersInverted: Pair<Boolean, Boolean>,
   positionTimerOnClick: () -> Unit,
   durationTimerOnCLick: () -> Unit,
-  chapters: ImmutableList<Segment>,
+  chapters: ImmutableList<PlayerChapter>,
   paused: Boolean,
   seekbarStyle: SeekbarStyle = SeekbarStyle.Wavy,
-  readAheadPosition: Float = 0f,
   loopStart: Float? = null,
   loopEnd: Float? = null,
   modifier: Modifier = Modifier,
@@ -131,10 +127,10 @@ fun SeekbarWithTimers(
         Modifier
           .weight(1f)
           .height(48.dp)
-          .then(if (seekbarStyle == SeekbarStyle.Seeker) Modifier else Modifier.padding(vertical = 8.dp)), // Add vertical padding for larger touch area
+          .then(if (seekbarStyle == SeekbarStyle.Default) Modifier else Modifier.padding(vertical = 8.dp)), // Add vertical padding for larger touch area
       contentAlignment = Alignment.Center,
     ) {
-      if (seekbarStyle != SeekbarStyle.Seeker) {
+      if (seekbarStyle != SeekbarStyle.Default) {
       // Invisible expanded touch area
       Box(
         modifier = Modifier
@@ -192,7 +188,7 @@ fun SeekbarWithTimers(
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .height(if (seekbarStyle == SeekbarStyle.Seeker) 48.dp else 32.dp),
+          .height(if (seekbarStyle == SeekbarStyle.Default) 48.dp else 32.dp),
         contentAlignment = Alignment.Center,
       ) {
       when (seekbarStyle) {
@@ -255,12 +251,10 @@ fun SeekbarWithTimers(
             loopEnd = loopEnd,
           )
         }
-        SeekbarStyle.Seeker -> {
-          SeekerSeekbar(
+        SeekbarStyle.Default -> {
+          DefaultSeekbar(
             position = if (isUserInteracting) userPosition else animatedPosition.value,
             duration = duration,
-            readAheadValue = readAheadPosition,
-            chapters = chapters,
             onSeek = { newPosition ->
               if (!isUserInteracting) isUserInteracting = true
               userPosition = newPosition.coerceIn(0f, duration.coerceAtLeast(0f))
@@ -274,8 +268,6 @@ fun SeekbarWithTimers(
                 onValueChangeFinished()
               }
             },
-            loopStart = loopStart,
-            loopEnd = loopEnd,
           )
         }
       }
@@ -298,7 +290,7 @@ fun SeekbarWithTimers(
 private fun SquigglySeekbar(
   position: Float,
   duration: Float,
-  chapters: ImmutableList<Segment>,
+  chapters: ImmutableList<PlayerChapter>,
   isPaused: Boolean,
   isScrubbing: Boolean,
   useWavySeekbar: Boolean,
@@ -569,7 +561,7 @@ fun VideoTimer(
 fun StandardSeekbar(
     position: Float,
     duration: Float,
-    chapters: ImmutableList<Segment>,
+    chapters: ImmutableList<PlayerChapter>,
     isPaused: Boolean = false,
     isScrubbing: Boolean = false,
     useWavySeekbar: Boolean = false,
@@ -780,115 +772,22 @@ fun StandardSeekbar(
     }
 
 @Composable
-fun SeekerSeekbar(
+private fun DefaultSeekbar(
   position: Float,
   duration: Float,
-  readAheadValue: Float = 0f,
-  chapters: ImmutableList<Segment>,
   onSeek: (Float) -> Unit,
   onSeekFinished: () -> Unit,
-  loopStart: Float? = null,
-  loopEnd: Float? = null,
   modifier: Modifier = Modifier,
 ) {
-  val primaryColor = MaterialTheme.colorScheme.primary
-  val seekerState = rememberSeekerState()
   val safeDuration = duration.coerceAtLeast(1f)
   val safePosition = position.coerceIn(0f, safeDuration)
-  val safeReadAhead = readAheadValue.coerceIn(0f, safeDuration)
-  val thumbRadius = 7.dp
-
-  val safeSegments =
-    remember(chapters, duration, safeDuration) {
-      if (duration <= 0f || chapters.isEmpty()) {
-        emptyList()
-      } else {
-        val filtered =
-          chapters
-            .filter { it.start in 0f..safeDuration }
-            .sortedBy { it.start }
-            .distinctBy { it.start }
-        when {
-          filtered.isEmpty() -> emptyList()
-          filtered.first().start != 0f -> listOf(Segment(name = "", start = 0f)) + filtered
-          else -> filtered
-        }
-      }
-    }
-
-  Box(
+  Slider(
+    value = safePosition,
+    onValueChange = onSeek,
+    onValueChangeFinished = onSeekFinished,
+    valueRange = 0f..safeDuration,
     modifier = modifier.fillMaxWidth(),
-    contentAlignment = Alignment.Center,
-  ) {
-    Seeker(
-      modifier = Modifier.fillMaxWidth(),
-      state = seekerState,
-      value = safePosition,
-      range = 0f..safeDuration,
-      readAheadValue = safeReadAhead,
-      onValueChange = onSeek,
-      onValueChangeFinished = onSeekFinished,
-      segments = safeSegments,
-      colors =
-        SeekerDefaults.seekerColors(
-          progressColor = primaryColor,
-          trackColor = primaryColor.copy(alpha = 0.3f),
-          thumbColor = primaryColor,
-          readAheadColor = primaryColor.copy(alpha = 0.5f),
-        ),
-      dimensions =
-        SeekerDefaults.seekerDimensions(
-          trackHeight = 4.dp,
-          progressHeight = 4.dp,
-          thumbRadius = thumbRadius,
-          gap = 2.dp,
-        ),
-    )
-
-    if ((loopStart != null || loopEnd != null) && duration > 0f) {
-      Canvas(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .height(14.dp),
-      ) {
-        val loopColor = Color(0xFFFFB300)
-        val markerWidth = 2.dp.toPx()
-        val insetPx = thumbRadius.toPx()
-        val trackWidth = (size.width - insetPx * 2f).coerceAtLeast(1f)
-
-        if (loopStart != null) {
-          val startPx = insetPx + (loopStart / duration).coerceIn(0f, 1f) * trackWidth
-          drawLine(
-            color = loopColor,
-            start = Offset(startPx, 0f),
-            end = Offset(startPx, size.height),
-            strokeWidth = markerWidth,
-          )
-        }
-
-        if (loopEnd != null) {
-          val endPx = insetPx + (loopEnd / duration).coerceIn(0f, 1f) * trackWidth
-          drawLine(
-            color = loopColor,
-            start = Offset(endPx, 0f),
-            end = Offset(endPx, size.height),
-            strokeWidth = markerWidth,
-          )
-        }
-
-        if (loopStart != null && loopEnd != null) {
-          val minPx = insetPx + (minOf(loopStart, loopEnd) / duration).coerceIn(0f, 1f) * trackWidth
-          val maxPx = insetPx + (maxOf(loopStart, loopEnd) / duration).coerceIn(0f, 1f) * trackWidth
-          drawRect(
-            color = loopColor.copy(alpha = 0.3f),
-            topLeft = Offset(minPx, 0f),
-            size = Size(maxPx - minPx, size.height),
-          )
-        }
-      }
-    }
-  }
+  )
 }
 
 @Preview

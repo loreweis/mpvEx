@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import app.marlboroadvance.mpvex.preferences.preference.collectAsState
 import app.marlboroadvance.mpvex.ui.player.Decoder
 import app.marlboroadvance.mpvex.ui.player.Panels
+import app.marlboroadvance.mpvex.ui.player.PlayerChapter
 import app.marlboroadvance.mpvex.ui.player.Sheets
 import app.marlboroadvance.mpvex.ui.player.TrackNode
 import app.marlboroadvance.mpvex.ui.player.controls.components.sheets.AspectRatioSheet
@@ -22,7 +23,6 @@ import app.marlboroadvance.mpvex.ui.player.controls.components.sheets.PlaybackSp
 import app.marlboroadvance.mpvex.ui.player.controls.components.sheets.PlaylistSheet
 import app.marlboroadvance.mpvex.ui.player.controls.components.sheets.SubtitlesSheet
 import app.marlboroadvance.mpvex.ui.player.controls.components.sheets.VideoZoomSheet
-import dev.vivvvek.seeker.Segment
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import org.koin.compose.koinInject
@@ -46,8 +46,8 @@ fun PlayerSheets(
   onAddAudio: (Uri) -> Unit,
   onSelectAudio: (TrackNode) -> Unit,
   // chapters sheet
-  chapter: Segment?,
-  chapters: ImmutableList<Segment>,
+  chapter: PlayerChapter?,
+  chapters: ImmutableList<PlayerChapter>,
   onSeekToChapter: (Int) -> Unit,
   // Decoders sheet
   decoder: Decoder,

@@ -48,7 +48,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -92,6 +91,7 @@ import androidx.constraintlayout.compose.Dimension
 import app.marlboroadvance.mpvex.R
 import app.marlboroadvance.mpvex.preferences.AppearancePreferences
 import app.marlboroadvance.mpvex.preferences.AudioPreferences
+import app.marlboroadvance.mpvex.preferences.PlayerButton
 import app.marlboroadvance.mpvex.preferences.PlayerPreferences
 import app.marlboroadvance.mpvex.preferences.preference.collectAsState
 import app.marlboroadvance.mpvex.preferences.preference.deleteAndGet
@@ -110,7 +110,6 @@ import app.marlboroadvance.mpvex.ui.player.controls.components.ControlsButton
 import app.marlboroadvance.mpvex.ui.player.controls.components.MultipleSpeedPlayerUpdate
 import app.marlboroadvance.mpvex.ui.player.controls.components.SeekPlayerUpdate
 import app.marlboroadvance.mpvex.ui.player.controls.components.SeekbarWithTimers
-import app.marlboroadvance.mpvex.ui.player.controls.components.SlideToUnlock
 import app.marlboroadvance.mpvex.ui.player.controls.components.SpeedControlSlider
 import app.marlboroadvance.mpvex.ui.player.controls.components.TextPlayerUpdate
 import app.marlboroadvance.mpvex.ui.player.controls.components.VolumeSlider
@@ -172,7 +171,6 @@ fun PlayerControls(
   val position by MPVLib.propInt["time-pos"].collectAsState()
   val precisePosition by viewModel.precisePosition.collectAsState()
   val preciseDuration by viewModel.preciseDuration.collectAsState()
-  val readAhead by MPVLib.propFloat["demuxer-cache-time"].collectAsState()
   val playbackSpeed by MPVLib.propFloat["speed"].collectAsState()
   val doubleTapSeekAmount by viewModel.doubleTapSeekAmount.collectAsState()
   val showDoubleTapOvals by playerPreferences.showDoubleTapOvals.collectAsState()
@@ -189,6 +187,7 @@ fun PlayerControls(
   val playerTimeToDisappear by playerPreferences.playerTimeToDisappear.collectAsState()
   val chapters by viewModel.chapters.collectAsState(persistentListOf())
   val playlistMode by playerPreferences.playlistMode.collectAsState()
+  val nextPreviousButtonSpacing by playerPreferences.nextPreviousButtonSpacing.collectAsState()
     val haptic = LocalHapticFeedback.current
     
   val abLoopA by viewModel.abLoopA.collectAsState()
@@ -236,17 +235,14 @@ fun PlayerControls(
     appearancePreferences.parseButtons(portraitBottomControlsPref, mutableSetOf())
   }
 
-  var isUnlockSliderDragging by remember { mutableStateOf(false) }
-
   LaunchedEffect(
     controlsShown,
     paused,
     isSeeking,
     resetControlsTimestamp,
     areControlsLocked,
-    isUnlockSliderDragging,
   ) {
-    if (controlsShown && paused == false && !isSeeking && !isUnlockSliderDragging) {
+    if (controlsShown && paused == false && !isSeeking) {
       // Use 2 second delay when controls are locked, otherwise use user preference
       val delayTime = if (areControlsLocked) 2000L else playerTimeToDisappear.toLong()
       delay(delayTime)
@@ -296,7 +292,6 @@ fun PlayerControls(
       ) {
         val (topLeftControls, topRightControls) = createRefs()
         val (volumeSlider, brightnessSlider) = createRefs()
-        val unlockControlsButton = createRef()
         val (bottomRightControls, bottomLeftControls) = createRefs()
         val playerPauseButton = createRef()
         val seekbar = createRef()
@@ -590,25 +585,27 @@ fun PlayerControls(
           }
         }
 
-        val areButtonsVisible = controlsShown && !areControlsLocked && !areSlidersShown
+        val topRightHasLock = topRightButtons.contains(PlayerButton.LOCK_CONTROLS)
+        val bottomRightHasLock = bottomRightButtons.contains(PlayerButton.LOCK_CONTROLS)
+        val bottomLeftHasLock = bottomLeftButtons.contains(PlayerButton.LOCK_CONTROLS)
+        val portraitBottomHasLock = portraitBottomButtons.contains(PlayerButton.LOCK_CONTROLS)
 
-        AnimatedVisibility(
-          visible = controlsShown && areControlsLocked,
-          enter = fadeIn(),
-          exit = fadeOut(),
-          modifier =
-            Modifier
-              .constrainAs(unlockControlsButton) {
-                bottom.linkTo(parent.bottom, spacing.extraLarge)
-                start.linkTo(parent.start)
-                end.linkTo(parent.end)
-              },
-        ) {
-          SlideToUnlock(
-            onUnlock = { viewModel.unlockControls() },
-            onDraggingChanged = { isDragging -> isUnlockSliderDragging = isDragging },
-          )
-        }
+        val topRightVisible = controlsShown && (!areControlsLocked || topRightHasLock)
+        val bottomRightVisible =
+          controlsShown &&
+            if (areControlsLocked) {
+              bottomRightHasLock || (isPortrait && portraitBottomHasLock)
+            } else {
+              !areSlidersShown
+            }
+        val bottomLeftVisible =
+          controlsShown &&
+            !isPortrait &&
+            if (areControlsLocked) {
+              bottomLeftHasLock
+            } else {
+              !areSlidersShown
+            }
 
         AnimatedVisibility(
           visible = controlsShown && !areControlsLocked,
@@ -647,7 +644,10 @@ fun PlayerControls(
 
               if (playlistMode && viewModel.hasPlaylistSupport()) {
                 androidx.compose.foundation.layout.Row(
-                  horizontalArrangement = Arrangement.spacedBy(24.dp),
+                  horizontalArrangement =
+                    Arrangement.spacedBy(
+                      nextPreviousButtonSpacing.coerceIn(0f, 48f).dp,
+                    ),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
                   Surface(
@@ -927,7 +927,6 @@ fun PlayerControls(
             chapters = chapters.toImmutableList(),
             paused = paused ?: false,
             seekbarStyle = seekbarStyle,
-            readAheadPosition = readAhead ?: 0f,
             loopStart = abLoopA?.toFloat(),
             loopEnd = abLoopB?.toFloat(),
           )
@@ -1001,7 +1000,7 @@ fun PlayerControls(
         }
 
         AnimatedVisibility(
-          visible = controlsShown && !areControlsLocked && !isPortrait,
+          visible = topRightVisible && !isPortrait,
           enter =
             if (!reduceMotion) {
               slideInHorizontally(playerControlsEnterAnimationSpec()) { it } +
@@ -1057,11 +1056,12 @@ fun PlayerControls(
             onOpenPanel = onOpenPanel,
             viewModel = viewModel,
             activity = activity,
+            controlsLocked = areControlsLocked,
           )
         }
 
         AnimatedVisibility(
-          visible = controlsShown && !areControlsLocked && !areSlidersShown,
+          visible = bottomRightVisible,
           enter =
             if (!reduceMotion) {
               slideInHorizontally(playerControlsEnterAnimationSpec()) { it } +
@@ -1118,6 +1118,7 @@ fun PlayerControls(
               onOpenPanel = onOpenPanel,
               viewModel = viewModel,
               activity = activity,
+              controlsLocked = areControlsLocked,
             )
           } else {
             BottomRightPlayerControlsLandscape(
@@ -1136,12 +1137,13 @@ fun PlayerControls(
               onOpenPanel = onOpenPanel,
               viewModel = viewModel,
               activity = activity,
+              controlsLocked = areControlsLocked,
             )
           }
         }
 
         AnimatedVisibility(
-          visible = controlsShown && !areControlsLocked && !isPortrait && !areSlidersShown,
+          visible = bottomLeftVisible,
           enter =
             if (!reduceMotion) {
               slideInHorizontally(playerControlsEnterAnimationSpec()) { -it } +
@@ -1192,6 +1194,7 @@ fun PlayerControls(
             onOpenPanel = onOpenPanel,
             viewModel = viewModel,
             activity = activity,
+            controlsLocked = areControlsLocked,
           )
         }
 

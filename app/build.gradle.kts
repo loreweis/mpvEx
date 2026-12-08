@@ -203,7 +203,6 @@ dependencies {
   implementation(platform(libs.koin.bom))
   implementation(libs.bundles.koin)
 
-  implementation(libs.seeker)
   implementation(libs.compose.prefs)
   implementation(libs.aboutlibraries.compose.m3)
 

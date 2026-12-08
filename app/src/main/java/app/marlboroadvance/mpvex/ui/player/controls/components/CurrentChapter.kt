@@ -39,13 +39,13 @@ import app.marlboroadvance.mpvex.preferences.AppearancePreferences
 import app.marlboroadvance.mpvex.preferences.preference.collectAsState
 import app.marlboroadvance.mpvex.ui.theme.controlColor
 import app.marlboroadvance.mpvex.ui.theme.spacing
-import dev.vivvvek.seeker.Segment
+import app.marlboroadvance.mpvex.ui.player.PlayerChapter
 import `is`.xyz.mpv.Utils
 import org.koin.compose.koinInject
 
 @Composable
 fun CurrentChapter(
-  chapter: Segment,
+  chapter: PlayerChapter,
   modifier: Modifier = Modifier,
   onClick: () -> Unit = {},
 ) {

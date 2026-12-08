@@ -147,7 +147,33 @@ object PlayerPreferencesScreen : Screen {
                   )
                 },
               )
-              
+
+              PreferenceDivider()
+
+              val nextPreviousButtonSpacing by preferences.nextPreviousButtonSpacing.collectAsState()
+              SliderPreference(
+                value = nextPreviousButtonSpacing,
+                onValueChange = {
+                  preferences.nextPreviousButtonSpacing.set(it.roundToInt().toFloat())
+                },
+                title = { Text(stringResource(R.string.pref_next_previous_button_spacing_title)) },
+                valueRange = 0f..48f,
+                summary = {
+                  Text(
+                    stringResource(
+                      R.string.pref_next_previous_button_spacing_summary,
+                      nextPreviousButtonSpacing.roundToInt(),
+                    ),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+                onSliderValueChange = {
+                  preferences.nextPreviousButtonSpacing.set(it.roundToInt().toFloat())
+                },
+                sliderValue = nextPreviousButtonSpacing,
+                enabled = playlistMode,
+              )
+
               PreferenceDivider()
 
               val rememberBrightness by preferences.rememberBrightness.collectAsState()

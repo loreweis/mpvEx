@@ -73,6 +73,8 @@
   <!-- Player Preferences Hardcoded -->
   <string name="pref_autoplay_title">Enable next/previous navigation</string>
   <string name="pref_autoplay_summary">Show next/previous buttons for all videos in folder</string>
+  <string name="pref_next_previous_button_spacing_title">Playback button spacing</string>
+  <string name="pref_next_previous_button_spacing_summary">Margin between play and next/previous buttons: %1$d dp</string>
   <string name="pref_autoplay_next_video_title">Autoplay next video</string>
   <string name="pref_autoplay_next_video_summary">Automatically play next video when current ends</string>
   <string name="pref_auto_pip_title">Auto Picture-in-Picture</string>

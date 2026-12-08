@@ -178,10 +178,10 @@ class PlayerViewModel(
           ?: persistentListOf()
       }.stateIn(viewModelScope, SharingStarted.Lazily, persistentListOf())
 
-  val chapters: StateFlow<List<dev.vivvvek.seeker.Segment>> =
+  val chapters: StateFlow<List<PlayerChapter>> =
     MPVLib.propNode["chapter-list"]
       .map { node ->
-        node?.toObject<List<ChapterNode>>(json)?.map { it.toSegment() }?.toImmutableList()
+        node?.toObject<List<ChapterNode>>(json)?.map { it.toPlayerChapter() }?.toImmutableList()
           ?: persistentListOf()
       }.stateIn(viewModelScope, SharingStarted.Lazily, persistentListOf())
 

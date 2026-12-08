@@ -32,13 +32,13 @@ import androidx.compose.ui.unit.dp
 import app.marlboroadvance.mpvex.preferences.PlayerButton
 import app.marlboroadvance.mpvex.ui.player.Panels
 import app.marlboroadvance.mpvex.ui.player.PlayerActivity
+import app.marlboroadvance.mpvex.ui.player.PlayerChapter
 import app.marlboroadvance.mpvex.ui.player.PlayerViewModel
 import app.marlboroadvance.mpvex.ui.player.Sheets
 import app.marlboroadvance.mpvex.ui.player.VideoAspect
 import app.marlboroadvance.mpvex.ui.player.controls.components.ControlsButton
 import app.marlboroadvance.mpvex.ui.theme.controlColor
 import app.marlboroadvance.mpvex.ui.theme.spacing
-import dev.vivvvek.seeker.Segment
 
 @Composable
 fun TopLeftPlayerControlsLandscape(
@@ -147,7 +147,7 @@ fun TopLeftPlayerControlsLandscape(
 @Composable
 fun TopRightPlayerControlsLandscape(
   buttons: List<PlayerButton>,
-  chapters: List<Segment>,
+  chapters: List<PlayerChapter>,
   currentChapter: Int?,
   isSpeedNonOne: Boolean,
   currentZoom: Float,
@@ -161,31 +161,37 @@ fun TopRightPlayerControlsLandscape(
   onOpenPanel: (Panels) -> Unit,
   viewModel: PlayerViewModel,
   activity: PlayerActivity,
+  controlsLocked: Boolean = false,
 ) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
   ) {
     buttons.forEach { button ->
-      RenderPlayerButton(
-        button = button,
-        chapters = chapters,
-        currentChapter = currentChapter,
-        isPortrait = false,
-        isSpeedNonOne = isSpeedNonOne,
-        currentZoom = currentZoom,
-        aspect = aspect,
-        mediaTitle = mediaTitle,
-        hideBackground = hideBackground,
-        decoder = decoder,
-        playbackSpeed = playbackSpeed,
-        onBackPress = onBackPress,
-        onOpenSheet = onOpenSheet,
-        onOpenPanel = onOpenPanel,
-        viewModel = viewModel,
-        activity = activity,
-        buttonSize = 45.dp,
-      )
+      if (controlsLocked && button != PlayerButton.LOCK_CONTROLS) {
+        Box(Modifier.size(45.dp))
+      } else {
+        RenderPlayerButton(
+          button = button,
+          chapters = chapters,
+          currentChapter = currentChapter,
+          isPortrait = false,
+          isSpeedNonOne = isSpeedNonOne,
+          currentZoom = currentZoom,
+          aspect = aspect,
+          mediaTitle = mediaTitle,
+          hideBackground = hideBackground,
+          decoder = decoder,
+          playbackSpeed = playbackSpeed,
+          onBackPress = onBackPress,
+          onOpenSheet = onOpenSheet,
+          onOpenPanel = onOpenPanel,
+          viewModel = viewModel,
+          activity = activity,
+          buttonSize = 45.dp,
+          controlsLocked = controlsLocked,
+        )
+      }
     }
   }
 }
@@ -193,7 +199,7 @@ fun TopRightPlayerControlsLandscape(
 @Composable
 fun BottomRightPlayerControlsLandscape(
   buttons: List<PlayerButton>,
-  chapters: List<Segment>,
+  chapters: List<PlayerChapter>,
   currentChapter: Int?,
   isSpeedNonOne: Boolean,
   currentZoom: Float,
@@ -207,31 +213,37 @@ fun BottomRightPlayerControlsLandscape(
   onOpenPanel: (Panels) -> Unit,
   viewModel: PlayerViewModel,
   activity: PlayerActivity,
+  controlsLocked: Boolean = false,
 ) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
   ) {
     buttons.forEach { button ->
-      RenderPlayerButton(
-        button = button,
-        chapters = chapters,
-        currentChapter = currentChapter,
-        isPortrait = false,
-        isSpeedNonOne = isSpeedNonOne,
-        currentZoom = currentZoom,
-        aspect = aspect,
-        mediaTitle = mediaTitle,
-        hideBackground = hideBackground,
-        decoder = decoder,
-        playbackSpeed = playbackSpeed,
-        onBackPress = onBackPress,
-        onOpenSheet = onOpenSheet,
-        onOpenPanel = onOpenPanel,
-        viewModel = viewModel,
-        activity = activity,
-        buttonSize = 45.dp,
-      )
+      if (controlsLocked && button != PlayerButton.LOCK_CONTROLS) {
+        Box(Modifier.size(45.dp))
+      } else {
+        RenderPlayerButton(
+          button = button,
+          chapters = chapters,
+          currentChapter = currentChapter,
+          isPortrait = false,
+          isSpeedNonOne = isSpeedNonOne,
+          currentZoom = currentZoom,
+          aspect = aspect,
+          mediaTitle = mediaTitle,
+          hideBackground = hideBackground,
+          decoder = decoder,
+          playbackSpeed = playbackSpeed,
+          onBackPress = onBackPress,
+          onOpenSheet = onOpenSheet,
+          onOpenPanel = onOpenPanel,
+          viewModel = viewModel,
+          activity = activity,
+          buttonSize = 45.dp,
+          controlsLocked = controlsLocked,
+        )
+      }
     }
   }
 }
@@ -239,7 +251,7 @@ fun BottomRightPlayerControlsLandscape(
 @Composable
 fun BottomLeftPlayerControlsLandscape(
   buttons: List<PlayerButton>,
-  chapters: List<Segment>,
+  chapters: List<PlayerChapter>,
   currentChapter: Int?,
   isSpeedNonOne: Boolean,
   currentZoom: Float,
@@ -253,31 +265,37 @@ fun BottomLeftPlayerControlsLandscape(
   onOpenPanel: (Panels) -> Unit,
   viewModel: PlayerViewModel,
   activity: PlayerActivity,
+  controlsLocked: Boolean = false,
 ) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
   ) {
     buttons.forEach { button ->
-      RenderPlayerButton(
-        button = button,
-        chapters = chapters,
-        currentChapter = currentChapter,
-        isPortrait = false,
-        isSpeedNonOne = isSpeedNonOne,
-        currentZoom = currentZoom,
-        aspect = aspect,
-        mediaTitle = mediaTitle,
-        hideBackground = hideBackground,
-        decoder = decoder,
-        playbackSpeed = playbackSpeed,
-        onBackPress = onBackPress,
-        onOpenSheet = onOpenSheet,
-        onOpenPanel = onOpenPanel,
-        viewModel = viewModel,
-        activity = activity,
-        buttonSize = 45.dp,
-      )
+      if (controlsLocked && button != PlayerButton.LOCK_CONTROLS) {
+        Box(Modifier.size(45.dp))
+      } else {
+        RenderPlayerButton(
+          button = button,
+          chapters = chapters,
+          currentChapter = currentChapter,
+          isPortrait = false,
+          isSpeedNonOne = isSpeedNonOne,
+          currentZoom = currentZoom,
+          aspect = aspect,
+          mediaTitle = mediaTitle,
+          hideBackground = hideBackground,
+          decoder = decoder,
+          playbackSpeed = playbackSpeed,
+          onBackPress = onBackPress,
+          onOpenSheet = onOpenSheet,
+          onOpenPanel = onOpenPanel,
+          viewModel = viewModel,
+          activity = activity,
+          buttonSize = 45.dp,
+          controlsLocked = controlsLocked,
+        )
+      }
     }
   }
 }
