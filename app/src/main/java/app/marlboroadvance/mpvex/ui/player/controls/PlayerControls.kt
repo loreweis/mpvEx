@@ -646,7 +646,7 @@ fun PlayerControls(
                 androidx.compose.foundation.layout.Row(
                   horizontalArrangement =
                     Arrangement.spacedBy(
-                      nextPreviousButtonSpacing.coerceIn(0f, 48f).dp,
+                      nextPreviousButtonSpacing.coerceIn(0f, 200f).dp,
                     ),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {

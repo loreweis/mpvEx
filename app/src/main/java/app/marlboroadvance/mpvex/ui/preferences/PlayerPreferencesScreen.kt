@@ -157,7 +157,7 @@ object PlayerPreferencesScreen : Screen {
                   preferences.nextPreviousButtonSpacing.set(it.roundToInt().toFloat())
                 },
                 title = { Text(stringResource(R.string.pref_next_previous_button_spacing_title)) },
-                valueRange = 0f..48f,
+                valueRange = 0f..200f,
                 summary = {
                   Text(
                     stringResource(

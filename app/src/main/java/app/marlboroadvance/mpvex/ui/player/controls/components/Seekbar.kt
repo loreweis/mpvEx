@@ -27,6 +27,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.Slider as Material2Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -781,7 +782,8 @@ private fun DefaultSeekbar(
 ) {
   val safeDuration = duration.coerceAtLeast(1f)
   val safePosition = position.coerceIn(0f, safeDuration)
-  Slider(
+
+  Material2Slider(
     value = safePosition,
     onValueChange = onSeek,
     onValueChangeFinished = onSeekFinished,
